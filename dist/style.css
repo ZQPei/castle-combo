@@ -25,7 +25,10 @@
   --radius-md: 12px;
   --radius-sm: 8px;
   --shadow-card: 0 8px 22px rgba(0, 0, 0, 0.35);
-  --card-w: 144px;
+  /* Proportional card width derived from 50/50 desktop board split (4 cards fit exact left half; same size on right) */
+  --board-w: min(calc(100vw - 36px), 1540px);
+  --col-w: calc((var(--board-w) - 16px) / 2);
+  --card-w: clamp(96px, calc((var(--col-w) - 56px) / 4), 178px);
 }
 
 * {
@@ -549,10 +552,10 @@ button {
   flex-wrap: wrap;
 }
 
-/* Main Game Layout: 2 Columns (Left locked to exact 4-card market width; Right gets all remaining space) */
+/* Main Game Layout: Symmetrical 50/50 Split on Desktop */
 .board-layout {
   display: grid;
-  grid-template-columns: calc(4 * var(--card-w) + 54px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -583,14 +586,14 @@ button {
 
 .market-cards {
   display: grid;
-  grid-template-columns: repeat(4, var(--card-w));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 
 /* Full-size Deck Pile Card on leftmost slot of each market row */
 .deck-pile-card {
   position: relative;
-  width: var(--card-w);
+  width: 100%;
   aspect-ratio: 63 / 88;
   border-radius: 10px;
   overflow: hidden;
@@ -1524,33 +1527,15 @@ button {
   margin: 10px 0;
 }
 
-/* Responsive card sizing so 4 market cards (left) + 3-4 tableau cards (right) always fit cleanly */
-@media (max-width: 1480px) {
-  :root {
-    --card-w: 124px;
-  }
-}
-
-@media (max-width: 1240px) {
-  :root {
-    --card-w: 106px;
-  }
-}
-
+/* Responsive single-column fallback on tablets/phones */
 @media (max-width: 1020px) {
   :root {
-    --card-w: 132px;
+    --card-w: clamp(72px, calc((100vw - 88px) / 4), 165px);
   }
   .board-layout {
     grid-template-columns: 1fr;
   }
   .setup-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 680px) {
-  :root {
-    --card-w: clamp(72px, 20.5vw, 118px);
   }
 }
