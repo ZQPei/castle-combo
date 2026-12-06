@@ -1025,10 +1025,10 @@ function renderGame() {
           </div>
         </div>
 
-        <div class="lower-info-grid">
+        <div class="lower-info-stack">
           <div class="panel" style="padding:14px;">
             <h2 style="font-size:15px;margin-bottom:10px;">👥 玩家一览（点击查看阵型）</h2>
-            ${playersHtml}
+            <div class="players-grid-compact">${playersHtml}</div>
           </div>
           <div class="panel" style="padding:14px;">
             <h2 style="font-size:15px;margin-bottom:10px;">📜 游行纪要</h2>

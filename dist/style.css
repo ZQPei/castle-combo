@@ -25,7 +25,7 @@
   --radius-md: 12px;
   --radius-sm: 8px;
   --shadow-card: 0 8px 22px rgba(0, 0, 0, 0.35);
-  --card-w: 152px;
+  --card-w: 144px;
 }
 
 * {
@@ -549,10 +549,10 @@ button {
   flex-wrap: wrap;
 }
 
-/* Main Game Layout: 2 Columns (Left: Markets + Players/Log below; Right: Tableau) */
+/* Main Game Layout: 2 Columns (Left locked to exact 4-card market width; Right gets all remaining space) */
 .board-layout {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: calc(4 * var(--card-w) + 54px) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -562,19 +562,29 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
-.lower-info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.lower-info-stack {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-items: start;
+}
+
+.players-grid-compact {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.players-grid-compact .player-mini-card {
+  margin-bottom: 0;
 }
 
 .market-cards {
   display: grid;
   grid-template-columns: repeat(4, var(--card-w));
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Full-size Deck Pile Card on leftmost slot of each market row */
@@ -1003,6 +1013,8 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 16px;
   padding: 14px 16px;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .player-stats-bar {
@@ -1512,14 +1524,23 @@ button {
   margin: 10px 0;
 }
 
-/* Responsive */
-@media (max-width: 1280px) {
+/* Responsive card sizing so 4 market cards (left) + 3-4 tableau cards (right) always fit cleanly */
+@media (max-width: 1480px) {
   :root {
-    --card-w: 132px;
+    --card-w: 124px;
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1240px) {
+  :root {
+    --card-w: 106px;
+  }
+}
+
+@media (max-width: 1020px) {
+  :root {
+    --card-w: 132px;
+  }
   .board-layout {
     grid-template-columns: 1fr;
   }
@@ -1530,9 +1551,6 @@ button {
 
 @media (max-width: 680px) {
   :root {
-    --card-w: 84px;
-  }
-  .lower-info-grid {
-    grid-template-columns: 1fr;
+    --card-w: clamp(72px, 20.5vw, 118px);
   }
 }
