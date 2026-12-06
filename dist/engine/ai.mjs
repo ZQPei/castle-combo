@@ -13,7 +13,8 @@ import {
 
 function evaluatePositionHeuristic(state, playerIndex) {
   const player = state.players[playerIndex];
-  const score = evaluatePlayerScore(player, state.players, playerIndex);
+  const isEnd = player.cards.length >= MAX_ROUNDS;
+  const score = evaluatePlayerScore(player, state.players, playerIndex, { includeHandGold: isEnd });
   const turnsLeft = Math.max(0, MAX_ROUNDS - player.cards.length);
 
   let economyBonus = 0;

@@ -25,6 +25,7 @@
   --radius-md: 12px;
   --radius-sm: 8px;
   --shadow-card: 0 8px 22px rgba(0, 0, 0, 0.35);
+  --card-w: 152px;
 }
 
 * {
@@ -53,7 +54,7 @@ button {
 }
 
 .app-shell {
-  max-width: 1460px;
+  max-width: 1540px;
   margin: 0 auto;
   padding: 14px 18px 28px;
 }
@@ -548,11 +549,11 @@ button {
   flex-wrap: wrap;
 }
 
-/* Main Game Layout */
+/* Main Game Layout: 2 Columns (Left: Markets + Players/Log below; Right: Tableau) */
 .board-layout {
   display: grid;
-  grid-template-columns: 430px 1fr 290px;
-  gap: 14px;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -561,6 +562,80 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.lower-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.market-cards {
+  display: grid;
+  grid-template-columns: repeat(4, var(--card-w));
+  gap: 10px;
+}
+
+/* Full-size Deck Pile Card on leftmost slot of each market row */
+.deck-pile-card {
+  position: relative;
+  width: var(--card-w);
+  aspect-ratio: 63 / 88;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: #1d1722;
+  box-shadow:
+    3px 3px 0 rgba(20, 16, 24, 0.9),
+    5px 5px 0 rgba(255, 255, 255, 0.14),
+    7px 7px 0 rgba(20, 16, 24, 0.85),
+    0 10px 22px rgba(0, 0, 0, 0.48);
+  user-select: none;
+}
+
+.deck-pile-card.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.deck-pile-badges {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 90%;
+}
+
+.deck-pile-count {
+  background: rgba(16, 12, 22, 0.88);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  white-space: nowrap;
+}
+
+.deck-pile-discard {
+  background: rgba(16, 12, 22, 0.78);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
 }
 
 .market-row {
@@ -631,11 +706,7 @@ button {
   50% { box-shadow: 0 0 18px rgba(250, 204, 21, 0.85); }
 }
 
-.market-cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
+.market-cards-unused-marker { display: none; }
 
 .key-bar {
   background: rgba(14, 116, 144, 0.16);
@@ -664,10 +735,10 @@ button {
 
 /* Original Castle Combo Full-Bleed Art Card */
 .cc-card {
+  width: 100%;
   border-radius: 10px;
   position: relative;
   aspect-ratio: 63 / 88;
-  min-height: 184px;
   overflow: hidden;
   background: #1d1722;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
@@ -702,17 +773,20 @@ button {
   filter: saturate(0.55) brightness(0.84);
 }
 
-/* Compact overlay pills on original art cards */
+/* Centered overlay pills on original art cards (never blocks top-left cost or top-right shields) */
 .cc-cost-override {
   position: absolute;
-  top: 5px;
-  left: 5px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 6;
-  padding: 2px 7px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 900;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
 
 .cc-cost-override.discounted {
@@ -1017,7 +1091,7 @@ button {
 }
 
 .grid-spacer {
-  min-height: 184px;
+  width: 100%;
   aspect-ratio: 63 / 88;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.02);
@@ -1025,7 +1099,7 @@ button {
 }
 
 .grid-slot {
-  min-height: 184px;
+  width: 100%;
   aspect-ratio: 63 / 88;
   border-radius: 11px;
   border: 2px dashed rgba(255, 255, 255, 0.18);
@@ -1040,6 +1114,13 @@ button {
   transition: all 0.15s ease;
   padding: 8px;
   text-align: center;
+}
+
+.grid-slot.preview-only {
+  border-color: rgba(125, 211, 252, 0.55);
+  background: rgba(14, 116, 144, 0.14);
+  color: #bae6fd;
+  cursor: not-allowed;
 }
 
 .grid-slot.can-place {
@@ -1432,11 +1513,26 @@ button {
 }
 
 /* Responsive */
-@media (max-width: 1180px) {
+@media (max-width: 1280px) {
+  :root {
+    --card-w: 132px;
+  }
+}
+
+@media (max-width: 1120px) {
   .board-layout {
     grid-template-columns: 1fr;
   }
   .setup-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  :root {
+    --card-w: 84px;
+  }
+  .lower-info-grid {
     grid-template-columns: 1fr;
   }
 }

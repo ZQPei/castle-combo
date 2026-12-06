@@ -53,7 +53,7 @@ const ui = {
 
   state: null,
   history: [],
-  selectedSlot: null,
+  selectedCard: null, // null | { loc: 'castle' | 'village', slot: 0 | 1 | 2 }
   recruitFaceDown: false,
   viewingPlayerIndex: null,
   showSoloModal: false,
@@ -303,7 +303,7 @@ async function dispatchAction(action) {
       if (ui.history.length > 30) ui.history.shift();
       const prevPhase = ui.state.phase;
       ui.state = applyAction(ui.state, action);
-      ui.selectedSlot = null;
+      ui.selectedCard = null;
       ui.recruitFaceDown = false;
       ui.viewingPlayerIndex = null;
 
@@ -336,7 +336,7 @@ async function dispatchAction(action) {
     } else {
       sound.playKey();
     }
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.recruitFaceDown = false;
     applyOnlineSnapshot(res.snapshot);
   } catch (err) {
@@ -703,39 +703,56 @@ function renderGame() {
   const viewedPlayer = state.players[viewIdx] || activePlayer;
   const viewingSelf = viewIdx === state.currentPlayer;
 
-  const viewedScore = evaluatePlayerScore(viewedPlayer, state.players, viewIdx);
+  const isGameOver = state.phase === 'game-over';
+  const viewedScore = evaluatePlayerScore(viewedPlayer, state.players, viewIdx, { includeHandGold: isGameOver });
   const viewedDiscounts = getPlayerDiscounts(viewedPlayer);
 
   const renderMarketRow = (loc) => {
     const isActiveRow = state.messenger === loc;
     const isCastle = loc === 'castle';
     const deckLeft = state.deckCounts ? state.deckCounts[loc] : state.decks?.[loc]?.length ?? 0;
+    const discardCnt = state.discardCounts ? state.discardCounts[loc] : state.discards?.[loc]?.length ?? 0;
     const cards = state.market[loc];
     const backImg = isCastle ? DECK_BACKS.castle : DECK_BACKS.village;
+    const deckPileHtml =
+      deckLeft > 0
+        ? `
+          <div class="deck-pile-card" title="${isCastle ? '城堡牌堆' : '村庄牌堆'}：剩余 ${deckLeft} 张，弃牌堆 ${discardCnt} 张">
+            <img class="cc-card-art" src="${backImg}" alt="${isCastle ? '城堡牌堆' : '村庄牌堆'}" />
+            <div class="deck-pile-badges">
+              <span class="deck-pile-count">余 ${deckLeft} 张</span>
+              ${discardCnt > 0 ? `<span class="deck-pile-discard">弃 ${discardCnt}</span>` : ''}
+            </div>
+          </div>
+        `
+        : `<div class="deck-pile-card empty">牌堆已空${discardCnt > 0 ? `<br/>弃 ${discardCnt}` : ''}</div>`;
+
     return `
       <div class="market-row ${loc} ${isActiveRow ? 'active-messenger' : 'inactive-messenger'}">
         <div class="market-header">
           <div class="market-title">
-            <img class="deck-back-thumb" src="${backImg}" alt="${isCastle ? '城堡卡背' : '村庄卡背'}" />
             <span>${isCastle ? '🏰 城堡区' : '🏘️ 村庄区'}</span>
-            <span class="deck-count">牌堆余 ${deckLeft}</span>
+            <span class="deck-count">牌堆余 ${deckLeft}${discardCnt > 0 ? ` · 弃牌 ${discardCnt}` : ''}</span>
           </div>
           ${
             isActiveRow
               ? `<span class="messenger-badge"><img class="icon-messenger" src="./assets/icons/messenger.png" alt="信使" /> 传令官在此</span>`
-              : `<span class="deck-count">消耗 1 钥匙可调遣</span>`
+              : `<span class="deck-count">点击可预览得分 · 消耗 1 钥匙调遣后可招募</span>`
           }
         </div>
         <div class="market-cards">
+          ${deckPileHtml}
           ${cards
             .map((cid, idx) => {
-              if (!cid) return `<div class="grid-slot" style="min-height:184px;">已售罄</div>`;
-              const canSelect = myTurn && !state.pendingChoice && isActiveRow && state.phase === 'playing';
+              if (!cid) return `<div class="grid-slot">已售罄</div>`;
+              // Allow selecting cards on BOTH rows for score preview!
+              const canSelect = myTurn && !state.pendingChoice && state.phase === 'playing';
+              const isSelected = canSelect && ui.selectedCard?.loc === loc && ui.selectedCard?.slot === idx;
               return renderCardHtml(cid, {
                 playerForCost: activePlayer,
                 selectable: canSelect,
-                selected: canSelect && ui.selectedSlot === idx,
-                slotAttr: canSelect ? `data-market-slot="${idx}"` : '',
+                selected: isSelected,
+                slotAttr: canSelect ? `data-market-loc="${loc}" data-market-slot="${idx}"` : '',
               });
             })
             .join('')}
@@ -763,68 +780,104 @@ function renderGame() {
     `;
   }
 
-  // Recruit Bar
+  // Recruit / Preview Bar
+  const canUseKey = myTurn && !state.pendingChoice && !state.usedKeyThisTurn && activePlayer.keys > 0 && state.phase === 'playing';
+  const selectedLoc = ui.selectedCard?.loc ?? null;
+  const selectedSlot = ui.selectedCard?.slot ?? null;
+  const selectedInMessengerRow = selectedLoc !== null && selectedLoc === state.messenger;
+
   let recruitBarHtml = '';
-  if (myTurn && !state.pendingChoice && ui.selectedSlot !== null && state.phase === 'playing') {
-    const cid = state.market[state.messenger][ui.selectedSlot];
+  if (myTurn && !state.pendingChoice && ui.selectedCard !== null && state.phase === 'playing') {
+    const cid = state.market[selectedLoc]?.[selectedSlot];
     const card = CARD_BY_ID[cid];
     if (card) {
       const effCost = getEffectiveCost(activePlayer, card);
       const canAfford = activePlayer.gold >= effCost;
-      if (!canAfford && !ui.recruitFaceDown) ui.recruitFaceDown = true;
-      recruitBarHtml = `
-        <div class="recruit-bar">
-          <div class="recruit-info">
-            已选【<strong>${escapeHtml(card.name)}</strong>】— ${escapeHtml(card.instantText)}｜<strong>${escapeHtml(card.scoringText)}</strong>
+      if (selectedInMessengerRow && !canAfford && !ui.recruitFaceDown) ui.recruitFaceDown = true;
+
+      if (selectedInMessengerRow) {
+        recruitBarHtml = `
+          <div class="recruit-bar">
+            <div class="recruit-info">
+              已选【<strong>${escapeHtml(card.name)}</strong>】— ${escapeHtml(card.instantText)}｜<strong>${escapeHtml(card.scoringText)}</strong>
+            </div>
+            <div class="recruit-toggle">
+              <button class="btn btn-sm ${!ui.recruitFaceDown ? 'btn-primary' : 'btn-secondary'}" id="btn-mode-faceup" ${canAfford ? '' : 'disabled'}>
+                明牌招募 (${effCost} 金)
+              </button>
+              <button class="btn btn-sm ${ui.recruitFaceDown ? 'btn-primary' : 'btn-secondary'}" id="btn-mode-facedown">
+                暗置补给 (+6金 +2匙)
+              </button>
+              <button class="btn btn-sm btn-secondary" id="btn-cancel-select">取消</button>
+            </div>
           </div>
-          <div class="recruit-toggle">
-            <button class="btn btn-sm ${!ui.recruitFaceDown ? 'btn-primary' : 'btn-secondary'}" id="btn-mode-faceup" ${canAfford ? '' : 'disabled'}>
-              明牌招募 (${effCost} 金)
-            </button>
-            <button class="btn btn-sm ${ui.recruitFaceDown ? 'btn-primary' : 'btn-secondary'}" id="btn-mode-facedown">
-              暗置补给 (+6金 +2匙)
-            </button>
-            <button class="btn btn-sm btn-secondary" id="btn-cancel-select">取消</button>
+        `;
+      } else {
+        const destLabel = selectedLoc === 'castle' ? '城堡区 🏰' : '村庄区 🏘️';
+        recruitBarHtml = `
+          <div class="recruit-bar" style="border-color:rgba(125,211,252,0.55);background:rgba(14,116,144,0.16);">
+            <div class="recruit-info">
+              👀 预览【<strong>${escapeHtml(card.name)}</strong>】（${effCost} 金）— 传令官当前不在该区，仅可预览摆放得分，无法直接购买
+            </div>
+            <div class="recruit-toggle">
+              <button class="btn btn-sm btn-key" id="btn-key-move" ${canUseKey ? '' : 'disabled'}>
+                🗝️ 花 1 钥匙调往${destLabel}
+              </button>
+              <button class="btn btn-sm btn-secondary" id="btn-cancel-select">取消预览</button>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      }
     }
   }
 
-  // Dynamic Expanding Relative-Coordinate Tableau (max 3x3)
-  const canPlaceNow = myTurn && !state.pendingChoice && ui.selectedSlot !== null && viewingSelf && state.phase === 'playing';
-  const validPlacements = canPlaceNow ? getValidPlacements(viewedPlayer.cards) : [];
+  // Dynamic Expanding Relative-Coordinate Tableau (max 3x3) — unified --card-w size!
+  const hasSelectionForTableau = myTurn && !state.pendingChoice && ui.selectedCard !== null && viewingSelf && state.phase === 'playing';
+  const canPlaceNow = hasSelectionForTableau && selectedInMessengerRow;
+  const previewOnlyMode = hasSelectionForTableau && !selectedInMessengerRow;
+  const validPlacements = hasSelectionForTableau ? getValidPlacements(viewedPlayer.cards) : [];
   const validSet = new Set(validPlacements.map((p) => `${p.x},${p.y}`));
   const bounds = getTableauBounds(viewedPlayer.cards);
 
   let tableauHtml = '';
   if (viewedPlayer.cards.length === 0) {
-    if (canPlaceNow) {
-      const preview = previewRecruitScore(state, ui.selectedSlot, 0, 0, ui.recruitFaceDown);
+    if (hasSelectionForTableau) {
+      const preview = previewRecruitScore(state, selectedSlot, 0, 0, canPlaceNow ? ui.recruitFaceDown : false, selectedLoc);
       const deltaStr = preview ? `${preview.delta >= 0 ? '+' : ''}${preview.delta} 分` : '';
-      tableauHtml = `
-        <div class="grid-dynamic" style="grid-template-columns: minmax(150px, 195px);">
-          <button class="grid-slot can-place" data-place-x="0" data-place-y="0">
-            <div style="font-size:22px;">✨</div>
-            <div>放置第 1 张牌</div>
-            <div style="font-size:11px;opacity:0.8;">后续可上下左右自由延展至 3×3</div>
-            ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
-          </button>
-        </div>
-      `;
+      if (canPlaceNow) {
+        tableauHtml = `
+          <div class="grid-dynamic" style="grid-template-columns: var(--card-w);">
+            <button class="grid-slot can-place" data-place-x="0" data-place-y="0">
+              <div style="font-size:22px;">✨</div>
+              <div>放置第 1 张牌</div>
+              <div style="font-size:11px;opacity:0.8;">后续可上下左右延展至 3×3</div>
+              ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
+            </button>
+          </div>
+        `;
+      } else {
+        tableauHtml = `
+          <div class="grid-dynamic" style="grid-template-columns: var(--card-w);">
+            <div class="grid-slot preview-only" title="传令官不在该区，无法购买">
+              <div style="font-size:20px;">👀</div>
+              <div>仅预览得分</div>
+              ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
     } else {
       tableauHtml = `
-        <div class="grid-dynamic" style="grid-template-columns: minmax(160px, 210px);">
+        <div class="grid-dynamic" style="grid-template-columns: var(--card-w);">
           <div class="grid-slot">
             <div style="font-size:22px;opacity:0.6;">🃏</div>
             <div>尚未放置卡牌</div>
-            <div style="font-size:11px;opacity:0.75;">从左侧传令官所在区选 1 张卡开始，后续上下左右相邻延展（最大 3×3）</div>
+            <div style="font-size:11px;opacity:0.75;">点左侧任意卡牌可预览得分，传令官所在区可招募</div>
           </div>
         </div>
       `;
     }
   } else {
-    // Union bounding box of placed cards + valid adjacent expansion slots
     let minX = bounds.minX;
     let maxX = bounds.maxX;
     let minY = bounds.minY;
@@ -836,7 +889,6 @@ function renderGame() {
       if (p.y > maxY) maxY = p.y;
     }
     const cols = maxX - minX + 1;
-    const maxCardW = cols >= 4 ? '142px' : '178px';
     const cells = [];
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
@@ -852,33 +904,42 @@ function renderGame() {
             }),
           );
         } else if (validSet.has(key)) {
-          const preview = previewRecruitScore(state, ui.selectedSlot, x, y, ui.recruitFaceDown);
+          const preview = previewRecruitScore(state, selectedSlot, x, y, canPlaceNow ? ui.recruitFaceDown : false, selectedLoc);
           const deltaStr = preview ? `${preview.delta >= 0 ? '+' : ''}${preview.delta} 分` : '';
-          cells.push(`
-            <button class="grid-slot can-place" data-place-x="${x}" data-place-y="${y}">
-              <div style="font-size:18px;">✨</div>
-              <div>放置此处</div>
-              ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
-            </button>
-          `);
+          if (canPlaceNow) {
+            cells.push(`
+              <button class="grid-slot can-place" data-place-x="${x}" data-place-y="${y}">
+                <div style="font-size:18px;">✨</div>
+                <div>放置此处</div>
+                ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
+              </button>
+            `);
+          } else {
+            cells.push(`
+              <div class="grid-slot preview-only" title="传令官不在该区，无法购买">
+                <div style="font-size:16px;">👀</div>
+                <div>仅预览</div>
+                ${preview ? `<span class="delta-preview ${preview.delta < 0 ? 'neg' : ''}">预计 ${deltaStr}</span>` : ''}
+              </div>
+            `);
+          }
         } else {
           cells.push(`<div class="grid-spacer"></div>`);
         }
       }
     }
     tableauHtml = `
-      <div class="grid-dynamic" style="grid-template-columns: repeat(${cols}, minmax(0, ${maxCardW}));">
+      <div class="grid-dynamic" style="grid-template-columns: repeat(${cols}, var(--card-w));">
         ${cells.join('')}
       </div>
     `;
   }
 
-  const canUseKey = myTurn && !state.pendingChoice && !state.usedKeyThisTurn && activePlayer.keys > 0 && state.phase === 'playing';
   const otherLocName = state.messenger === 'village' ? '城堡区 🏰' : '村庄区 🏘️';
 
   const playersHtml = state.players
     .map((p, idx) => {
-      const sc = evaluatePlayerScore(p, state.players, idx);
+      const sc = evaluatePlayerScore(p, state.players, idx, { includeHandGold: isGameOver });
       const isTurn = state.phase === 'playing' && idx === state.currentPlayer;
       const isViewing = idx === viewIdx;
       const { grid: normGrid } = toNormalizedGrid(p.cards);
@@ -963,6 +1024,17 @@ function renderGame() {
             </button>
           </div>
         </div>
+
+        <div class="lower-info-grid">
+          <div class="panel" style="padding:14px;">
+            <h2 style="font-size:15px;margin-bottom:10px;">👥 玩家一览（点击查看阵型）</h2>
+            ${playersHtml}
+          </div>
+          <div class="panel" style="padding:14px;">
+            <h2 style="font-size:15px;margin-bottom:10px;">📜 游行纪要</h2>
+            <div class="log-list">${logsHtml}</div>
+          </div>
+        </div>
       </div>
 
       <div class="tableau-panel">
@@ -979,11 +1051,12 @@ function renderGame() {
             }
           </div>
           <div class="stat-pills">
-            <span class="stat-pill gold" title="可用金币"><img class="icon-inline" src="./assets/icons/gold.png" alt="金" /> ${viewedPlayer.gold}</span>
+            <span class="stat-pill gold" title="手头可用金币（钱袋锁金不计入此处）"><img class="icon-inline" src="./assets/icons/gold.png" alt="金" /> ${viewedPlayer.gold}</span>
             <span class="stat-pill keys" title="钥匙（终局每把 +1 分）"><img class="icon-inline" src="./assets/icons/key.png" alt="匙" /> ${viewedPlayer.keys}</span>
+            ${viewedScore.purseGoldTotal > 0 ? `<span class="stat-pill" title="已锁在钱袋上的金币（不可花费，终局每枚 +2 分）">💰 钱袋 ${viewedScore.purseGoldTotal}</span>` : ''}
             ${viewedDiscounts.castle > 0 ? `<span class="stat-pill">🏰 -${viewedDiscounts.castle}金</span>` : ''}
             ${viewedDiscounts.village > 0 ? `<span class="stat-pill">🏘️ -${viewedDiscounts.village}金</span>` : ''}
-            <span class="stat-pill score" title="当前即时总分（含钱袋自动存金与钥匙分）">⭐ ${viewedScore.total} 分</span>
+            <span class="stat-pill score" title="当前阵型即时得分（不含终局才填入钱袋的手头散金）">⭐ ${viewedScore.total} 分</span>
           </div>
         </div>
 
@@ -995,21 +1068,9 @@ function renderGame() {
           }).join('')}
           <span class="shield-sum-item">🏰 ${viewedScore.deckCounts.castle}</span>
           <span class="shield-sum-item">🏘️ ${viewedScore.deckCounts.village}</span>
-          ${viewedScore.purseGoldTotal > 0 ? `<span class="shield-sum-item has">💰 钱袋存金 ${viewedScore.purseGoldTotal}</span>` : ''}
         </div>
 
         ${tableauHtml}
-      </div>
-
-      <div class="sidebar-col">
-        <div class="panel" style="padding:14px;">
-          <h2 style="font-size:15px;margin-bottom:10px;">👥 玩家一览（点击查看阵型）</h2>
-          ${playersHtml}
-        </div>
-        <div class="panel" style="padding:14px;">
-          <h2 style="font-size:15px;margin-bottom:10px;">📜 游行纪要</h2>
-          <div class="log-list">${logsHtml}</div>
-        </div>
       </div>
     </div>
 
@@ -1370,7 +1431,7 @@ appEl.addEventListener('click', async (e) => {
     ui.showSoloModal = false;
     ui.state = createGame({ players, expansions: ui.expansions });
     ui.history = [];
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.recruitFaceDown = false;
     ui.viewingPlayerIndex = null;
     ui.showResultModal = false;
@@ -1389,7 +1450,7 @@ appEl.addEventListener('click', async (e) => {
     ui.showSoloModal = false;
     ui.state = saved;
     ui.history = [];
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.viewingPlayerIndex = null;
     ui.showResultModal = saved.phase === 'game-over';
     render();
@@ -1549,7 +1610,7 @@ appEl.addEventListener('click', async (e) => {
   if (target.id === 'btn-undo' && ui.mode === 'local' && ui.history.length) {
     stopAiTimer();
     ui.state = ui.history.pop();
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.recruitFaceDown = false;
     ui.viewingPlayerIndex = null;
     ui.showResultModal = false;
@@ -1566,7 +1627,7 @@ appEl.addEventListener('click', async (e) => {
     }));
     ui.state = createGame({ players, expansions: ui.state.expansions });
     ui.history = [];
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.recruitFaceDown = false;
     ui.viewingPlayerIndex = null;
     ui.showResultModal = false;
@@ -1587,17 +1648,18 @@ appEl.addEventListener('click', async (e) => {
     return;
   }
 
-  if (target.dataset.marketSlot !== undefined) {
+  if (target.dataset.marketSlot !== undefined && target.dataset.marketLoc) {
+    const loc = target.dataset.marketLoc;
     const slot = Number(target.dataset.marketSlot);
-    if (ui.selectedSlot === slot) {
-      ui.selectedSlot = null;
+    if (ui.selectedCard && ui.selectedCard.loc === loc && ui.selectedCard.slot === slot) {
+      ui.selectedCard = null;
       ui.recruitFaceDown = false;
     } else {
-      ui.selectedSlot = slot;
-      const cid = ui.state.market[ui.state.messenger][slot];
+      ui.selectedCard = { loc, slot };
+      const cid = ui.state.market[loc][slot];
       const card = CARD_BY_ID[cid];
       const activePlayer = ui.state.players[ui.state.currentPlayer];
-      ui.recruitFaceDown = activePlayer.gold < getEffectiveCost(activePlayer, card);
+      ui.recruitFaceDown = loc === ui.state.messenger && activePlayer.gold < getEffectiveCost(activePlayer, card);
       ui.viewingPlayerIndex = null;
       sound.playCoin();
     }
@@ -1618,7 +1680,7 @@ appEl.addEventListener('click', async (e) => {
   }
 
   if (target.id === 'btn-cancel-select') {
-    ui.selectedSlot = null;
+    ui.selectedCard = null;
     ui.recruitFaceDown = false;
     render();
     return;
@@ -1627,10 +1689,10 @@ appEl.addEventListener('click', async (e) => {
   if (target.dataset.placeX !== undefined && target.dataset.placeY !== undefined) {
     const x = Number(target.dataset.placeX);
     const y = Number(target.dataset.placeY);
-    if (ui.selectedSlot !== null) {
+    if (ui.selectedCard !== null && ui.selectedCard.loc === ui.state.messenger) {
       await dispatchAction({
         type: 'recruit',
-        slotIndex: ui.selectedSlot,
+        slotIndex: ui.selectedCard.slot,
         x,
         y,
         faceDown: ui.recruitFaceDown,

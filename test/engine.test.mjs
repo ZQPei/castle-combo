@@ -126,12 +126,20 @@ test('Permanent discounts, purse allocation, and Oubliette scoring conditions', 
   assert.equal(getEffectiveCost(player, CARD_BY_ID[2]), 6);
   assert.equal(getEffectiveCost(player, CARD_BY_ID[125]), 6);
 
-  const sc = evaluatePlayerScore(player, [player], 0);
-  assert.equal(sc.purseGoldTotal, 8);
-  assert.equal(sc.looseGold, 1);
-  assert.equal(sc.cardsTotal, 24);
-  assert.equal(sc.keysVp, 3);
-  assert.equal(sc.total, 27);
+  // Mid-game: only gold already locked on purses counts in purse; hand gold stays spendable
+  const scMid = evaluatePlayerScore(player, [player], 0, { includeHandGold: false });
+  assert.equal(scMid.purseGoldTotal, 2);
+  assert.equal(scMid.looseGold, 7);
+  assert.equal(scMid.cardsTotal, 12); // #7: 4, #6: 2*2=4, #154: 4
+  assert.equal(scMid.total, 15);
+
+  // End-game: leftover hand gold fills open purse capacity optimally
+  const scEnd = evaluatePlayerScore(player, [player], 0, { includeHandGold: true });
+  assert.equal(scEnd.purseGoldTotal, 8);
+  assert.equal(scEnd.looseGold, 1);
+  assert.equal(scEnd.cardsTotal, 24);
+  assert.equal(scEnd.keysVp, 3);
+  assert.equal(scEnd.total, 27);
 });
 
 test('Full 5-player AI playout with Out of the Oubliette expansion completes exact 3x3 tableaus', () => {

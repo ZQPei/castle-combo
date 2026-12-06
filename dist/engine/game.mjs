@@ -313,7 +313,9 @@ function getAdjacentPlayers(players, playerIndex) {
   return res;
 }
 
-export function allocatePurseGold(player) {
+export function allocatePurseGold(player, includeHandGold = false) {
+  // Mid-game: only gold already locked on purse cards (cell.purseGold) counts in purses; hand gold remains spendable!
+  // End-game (includeHandGold = true): remaining hand gold automatically fills open purse slots optimally.
   const purses = [];
   for (const cell of player.cards) {
     if (cell.faceDown) continue;
@@ -337,7 +339,7 @@ export function allocatePurseGold(player) {
 
   for (const p of purses) {
     const room = Math.max(0, p.limit - p.existing);
-    const add = Math.min(remainingHandGold, room);
+    const add = includeHandGold ? Math.min(remainingHandGold, room) : 0;
     const finalGold = p.existing + add;
     totalOnCard.set(p.key, finalGold);
     remainingHandGold -= add;
@@ -451,8 +453,8 @@ export function evaluateCondition(cond, player, x, y, players = null, playerInde
   }
 }
 
-export function evaluatePlayerScore(player, players = null, playerIndex = 0) {
-  const { allocated, totalStored, looseGold } = allocatePurseGold(player);
+export function evaluatePlayerScore(player, players = null, playerIndex = 0, { includeHandGold = false } = {}) {
+  const { allocated, totalStored, looseGold } = allocatePurseGold(player, includeHandGold);
   const shieldCounts = Object.fromEntries(SHIELD_IDS.map((s) => [s, 0]));
   const deckCounts = { castle: 0, village: 0, faceDown: 0 };
   const cardScoreMap = new Map();
@@ -492,7 +494,7 @@ export function evaluatePlayerScore(player, players = null, playerIndex = 0) {
 
 export function computeRankings(players) {
   const list = players.map((p, idx) => {
-    const score = evaluatePlayerScore(p, players, idx);
+    const score = evaluatePlayerScore(p, players, idx, { includeHandGold: true });
     return {
       playerIndex: idx,
       id: p.id,
@@ -714,14 +716,16 @@ function resolveEffectsOrQueueChoice(state, playerIndex, x, y, card, meta, effec
   return { queued: false, notes };
 }
 
-export function previewRecruitScore(state, slotIndex, x, y, faceDown = false) {
+export function previewRecruitScore(state, slotIndex, x, y, faceDown = false, locOverride = null) {
   if (state.pendingChoice) return null;
   const playerIndex = state.currentPlayer;
   const player = state.players[playerIndex];
-  const cardId = state.market[state.messenger][slotIndex];
+  const loc = locOverride || state.messenger;
+  const cardId = state.market[loc]?.[slotIndex];
   if (!player || !cardId || !isValidPlacement(player.cards, x, y)) return null;
 
-  const before = evaluatePlayerScore(player, state.players, playerIndex);
+  const isFinalPlacement = player.cards.length + 1 >= GRID_SIZE;
+  const before = evaluatePlayerScore(player, state.players, playerIndex, { includeHandGold: false });
   const copy = cloneState(state);
   const cp = copy.players[playerIndex];
   const card = CARD_BY_ID[cardId];
@@ -732,8 +736,8 @@ export function previewRecruitScore(state, slotIndex, x, y, faceDown = false) {
     cp.keys += FACEDOWN_KEYS;
   } else {
     const cost = getEffectiveCost(cp, card);
-    if (cp.gold < cost) return null;
-    cp.gold -= cost;
+    // Allow preview even if player cannot afford or messenger is on the other row; clamp simulated gold at 0
+    cp.gold = Math.max(0, cp.gold - cost);
     cp.cards.push({ x, y, cardId, faceDown: false, purseGold: 0 });
     for (const eff of card.effects || []) {
       if (eff.type === 1 || eff.type === 2 || eff.type === 5) {
@@ -741,7 +745,7 @@ export function previewRecruitScore(state, slotIndex, x, y, faceDown = false) {
       }
     }
   }
-  const after = evaluatePlayerScore(cp, copy.players, playerIndex);
+  const after = evaluatePlayerScore(cp, copy.players, playerIndex, { includeHandGold: isFinalPlacement });
   return {
     beforeTotal: before.total,
     afterTotal: after.total,
